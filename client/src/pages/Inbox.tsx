@@ -377,7 +377,7 @@ export default function Inbox({ onRead, activeTeam = 'support' }: InboxProps) {
           <p className="text-sm text-slate-400">
             {view === 'received' ? 'Messages sent to you'
               : view === 'sent' ? 'Messages you sent'
-              : view === 'requests-to-anna' ? 'Account requests you sent to Anna'
+              : view === 'requests-to-anna' ? 'Account requests you sent'
               : view === 'boost-requests' ? 'Your boost requests'
               : view === 'hivirals-boost' ? 'Your HiVirals boost requests'
               : 'Team announcements'}

@@ -158,10 +158,9 @@ const QUICK_ACTIONS_HIDDEN_EMAILS = new Set([
   'tetiana_veremeenko@struktura.io',
 ]);
 
-// The HiVirals tab (boost requests from support) is only for Anna Bilous,
-// Sandra Moore, and Victoria Davis — mirrors MANAGER_EMAILS server-side.
+// The HiVirals tab (boost requests from support) is only for Sandra Moore
+// and Victoria Davis — mirrors MANAGER_EMAILS server-side.
 const HIVIRALS_TAB_EMAILS = new Set([
-  'anna_bilous@struktura.io',
   'oleksandra_kraichynska@struktura.io',
   'victoria_pryts@struktura.io',
 ]);

@@ -1,11 +1,12 @@
 // server/src/routes/accountRequests.ts
-// Peekviewer Team — "New account request" (created from Inbox's "Requests
-// sent to Anna" view). Anna is the sole recipient — there's no receiverId
+// Peekviewer Team — "New account request" (created from Inbox's "New
+// Account Request" view). The handler — Sandra Moore since Anna Bilous left
+// at the end of Nov 2026 — is the sole recipient; there's no receiverId
 // param, this always resolves to her account. Creates a structured
 // AccountRequest (status + comment thread, shown in the References tab)
 // plus a companion InboxMessage so it also lands in her regular Inbox —
-// same split QAAgentReport/SalaryRecord use elsewhere in this app. Anna and
-// Sandra Moore/Victoria Davis (role head/lead) can all set status and add
+// same split QAAgentReport/SalaryRecord use elsewhere in this app. Sandra
+// Moore/Victoria Davis (role head/lead) can both set status and add
 // comments; everyone else with References visible sees it read-only.
 // Deleting is per-side (see DELETE /:id): removing a request from the
 // managers' queue never removes it from the requester's own list, and vice
@@ -20,7 +21,9 @@ router.use(requireAuth);
 router.use(requirePeekviewerTeam);
 
 const STATUSES = ['open', 'in_progress', 'done'] as const;
-const ANNA_EMAIL = 'anna_bilous@struktura.io';
+// Receives every new account request (Inbox + Telegram). Was Anna Bilous
+// until she left at the end of Nov 2026; her old requests keep her name.
+const HANDLER_EMAIL = 'oleksandra_kraichynska@struktura.io'; // Sandra Moore
 
 type Comment = { id: string; authorName: string; text: string; createdAt: string };
 
@@ -28,17 +31,17 @@ function parseComments(raw: string): Comment[] {
   try { return JSON.parse(raw); } catch { return []; }
 }
 
-async function getAnna() {
-  return prisma.user.findUnique({ where: { email: ANNA_EMAIL } });
+async function getHandler() {
+  return prisma.user.findUnique({ where: { email: HANDLER_EMAIL } });
 }
 
-function isAnnaOrAdmin(me: Express.User, annaId: string): boolean {
-  return me.id === annaId || me.peekviewerAdmin === true;
+function isHandlerOrAdmin(me: Express.User, handlerId: string): boolean {
+  return me.id === handlerId || me.peekviewerAdmin === true;
 }
 
-// Same rights as Anna herself: set status, comment, archive, delete.
-function canManage(me: Express.User, annaId: string): boolean {
-  return me.id === annaId || me.role === 'head' || me.role === 'lead';
+// Same rights as the handler: set status, comment, archive, delete.
+function canManage(me: Express.User, handlerId: string): boolean {
+  return me.id === handlerId || me.role === 'head' || me.role === 'lead';
 }
 
 function formatRequest(r: {
@@ -58,14 +61,14 @@ function formatRequest(r: {
   };
 }
 
-// GET /api/account-requests — Anna's full queue. Anna or peekviewerAdmin
+// GET /api/account-requests — the full queue. Handler or peekviewerAdmin
 // only. Excludes anything a manager deleted from this queue (see DELETE /:id).
 router.get('/', async (req: Request, res: Response) => {
   try {
     const me = req.user as Express.User;
-    const anna = await getAnna();
-    if (!anna) return res.status(500).json({ error: 'Anna Bilous account not found' });
-    if (!isAnnaOrAdmin(me, anna.id)) return res.status(403).json({ error: 'Not permitted' });
+    const handler = await getHandler();
+    if (!handler) return res.status(500).json({ error: 'Account request handler not found' });
+    if (!isHandlerOrAdmin(me, handler.id)) return res.status(403).json({ error: 'Not permitted' });
 
     const requests = await prisma.accountRequest.findMany({ where: { deletedByAdmin: false }, orderBy: { createdAt: 'desc' } });
     res.json(requests.map(formatRequest));
@@ -75,8 +78,8 @@ router.get('/', async (req: Request, res: Response) => {
   }
 });
 
-// GET /api/account-requests/sent — requests the caller themselves sent to
-// Anna, minus anything the caller deleted from their own list.
+// GET /api/account-requests/sent — requests the caller themselves sent,
+// minus anything the caller deleted from their own list.
 router.get('/sent', async (req: Request, res: Response) => {
   try {
     const me = req.user as Express.User;
@@ -91,32 +94,32 @@ router.get('/sent', async (req: Request, res: Response) => {
   }
 });
 
-// POST /api/account-requests — any Peekviewer team member, always targets Anna
+// POST /api/account-requests — any Peekviewer team member, always targets the handler
 router.post('/', async (req: Request, res: Response) => {
   try {
     const me = req.user as Express.User;
     const { content } = req.body as { content?: string };
     if (!content?.trim()) return res.status(400).json({ error: 'content is required' });
 
-    const anna = await getAnna();
-    if (!anna) return res.status(500).json({ error: 'Anna Bilous account not found' });
+    const handler = await getHandler();
+    if (!handler) return res.status(500).json({ error: 'Account request handler not found' });
 
     const request = await prisma.accountRequest.create({
       data: { requesterId: me.id, requesterName: me.name, content: content.trim() },
     });
 
     let messageId: string | undefined;
-    if (anna.id !== me.id) {
+    if (handler.id !== me.id) {
       const message = await prisma.inboxMessage.create({
         data: {
-          senderId: me.id, receiverId: anna.id, type: 'account_request',
+          senderId: me.id, receiverId: handler.id, type: 'account_request',
           subject: 'New account request', content: content.trim(),
         },
       });
       messageId = message.id;
-      if (anna.telegramChatId) {
+      if (handler.telegramChatId) {
         await sendTelegramMessage(
-          anna.telegramChatId,
+          handler.telegramChatId,
           `Вам залишили новий запит на створення акаунту від ${me.name}. Перегляньте деталі в CareSpace: ${CARESPACE_URL}`
         );
       }
@@ -133,13 +136,13 @@ router.post('/', async (req: Request, res: Response) => {
   }
 });
 
-// PATCH /api/account-requests/:id — Anna, or Sandra Moore/Victoria Davis
-// (role head/lead), same as Anna. Body: { status?, comment?, archived? }
+// PATCH /api/account-requests/:id — the handler, or Sandra Moore/Victoria
+// Davis (role head/lead). Body: { status?, comment?, archived? }
 router.patch('/:id', async (req: Request, res: Response) => {
   try {
     const me = req.user as Express.User;
-    const anna = await getAnna();
-    if (!anna || !canManage(me, anna.id)) return res.status(403).json({ error: 'Not permitted' });
+    const handler = await getHandler();
+    if (!handler || !canManage(me, handler.id)) return res.status(403).json({ error: 'Not permitted' });
 
     const { status, comment, archived } = req.body as { status?: string; comment?: string; archived?: boolean };
     if (status !== undefined && !STATUSES.includes(status as (typeof STATUSES)[number])) {
@@ -182,7 +185,7 @@ router.patch('/:id', async (req: Request, res: Response) => {
   }
 });
 
-// DELETE /api/account-requests/:id — Anna/Sandra Moore/Victoria Davis delete
+// DELETE /api/account-requests/:id — handler/Sandra Moore/Victoria Davis delete
 // from the managers' queue, the original requester deletes their own copy;
 // same per-side soft-delete pattern as Boost (see deletedByRequester/
 // deletedByAdmin on the model) so removing it from one side never removes
@@ -191,13 +194,13 @@ router.patch('/:id', async (req: Request, res: Response) => {
 router.delete('/:id', async (req: Request, res: Response) => {
   try {
     const me = req.user as Express.User;
-    const anna = await getAnna();
-    if (!anna) return res.status(500).json({ error: 'Anna Bilous account not found' });
+    const handler = await getHandler();
+    if (!handler) return res.status(500).json({ error: 'Account request handler not found' });
 
     const existing = await prisma.accountRequest.findUnique({ where: { id: req.params.id } });
     if (!existing) return res.status(404).json({ error: 'Not found' });
 
-    const manager = canManage(me, anna.id);
+    const manager = canManage(me, handler.id);
     const isOwner = existing.requesterId === me.id;
     if (!manager && !isOwner) return res.status(403).json({ error: 'Not permitted' });
 

@@ -1,11 +1,11 @@
 // server/src/routes/hiviralsBoostRequests.ts
 // HiVirals boost requests. A support agent creates one from Inbox's
 // "HiVirals Boost Request" view (client account profile: email, plan, dates,
-// stats, niche, social circle, hashtags, notes). It lands in Anna Bilous's
-// Inbox (companion InboxMessage + Telegram, same split as AccountRequest) and
-// in the Peekviewer "HiVirals" tab, where Anna — or Sandra Moore/Victoria
-// Davis — log per day which followers/likes/comments were delivered, then
-// End Boost, which notifies every support agent. Deleting is per-side, same as
+// stats, niche, social circle, hashtags, notes). It lands in Sandra Moore's
+// Inbox (Anna Bilous's until she left at the end of Nov 2026; companion
+// InboxMessage + Telegram, same split as AccountRequest) and in the
+// Peekviewer "HiVirals" tab, where Sandra Moore/Victoria Davis log per day
+// which followers/likes/comments were delivered, then End Boost, which notifies every support agent. Deleting is per-side, same as
 // AccountRequest.
 import { Router, Request, Response } from 'express';
 import prisma from '../prisma';
@@ -15,11 +15,12 @@ import { sendTelegramMessage, CARESPACE_URL } from '../telegram';
 const router = Router();
 router.use(requireAuth);
 
-const ANNA_EMAIL = 'anna_bilous@struktura.io';
-// Anna processes the queue; Sandra Moore and Victoria Davis have the same rights.
+// Receives every submitted request (Inbox + Telegram). Was Anna Bilous until
+// she left at the end of Nov 2026; her old requests keep her name.
+const HANDLER_EMAIL = 'oleksandra_kraichynska@struktura.io'; // Sandra Moore
+// Sandra Moore and Victoria Davis process the queue.
 const MANAGER_EMAILS = new Set([
-  ANNA_EMAIL,
-  'oleksandra_kraichynska@struktura.io',
+  HANDLER_EMAIL,
   'victoria_pryts@struktura.io',
 ]);
 
@@ -31,7 +32,7 @@ const PROFILE_FIELDS = [
 type ProfileField = (typeof PROFILE_FIELDS)[number];
 const PLAN_LABELS: Record<string, string> = { starter: 'Starter', business: 'Business', pro: 'PRO' };
 const PLANS = Object.keys(PLAN_LABELS);
-// End point stats — filled in by Anna after the boost, never by the requester.
+// End point stats — filled in by a manager after the boost, never by the requester.
 const END_FIELDS = ['endFollowersCount', 'endPostsCount', 'endFollowingCount', 'endEngagementRate'] as const;
 
 type FollowerRow = { id: string; date: string; username: string };
@@ -114,10 +115,10 @@ function validateProfile(data: Record<ProfileField, string>): string | null {
   return null;
 }
 
-// Lands a submitted request in Anna's Inbox + Telegram.
-async function notifyAnna(me: Express.User, requestId: string, data: Record<ProfileField, string>) {
-  const anna = await prisma.user.findUnique({ where: { email: ANNA_EMAIL } });
-  if (!anna || anna.id === me.id) return;
+// Lands a submitted request in the handler's Inbox + Telegram.
+async function notifyHandler(me: Express.User, requestId: string, data: Record<ProfileField, string>) {
+  const handler = await prisma.user.findUnique({ where: { email: HANDLER_EMAIL } });
+  if (!handler || handler.id === me.id) return;
   const summary = [
     `Email: ${data.email}`,
     `Plan: ${PLAN_LABELS[data.plan]}`,
@@ -127,14 +128,14 @@ async function notifyAnna(me: Express.User, requestId: string, data: Record<Prof
   ].filter(Boolean).join('\n');
   const message = await prisma.inboxMessage.create({
     data: {
-      senderId: me.id, receiverId: anna.id, type: 'hivirals_boost',
+      senderId: me.id, receiverId: handler.id, type: 'hivirals_boost',
       subject: 'New HiVirals boost request', content: summary,
     },
   });
   await prisma.hiviralsBoostRequest.update({ where: { id: requestId }, data: { inboxMessageId: message.id } });
-  if (anna.telegramChatId) {
+  if (handler.telegramChatId) {
     await sendTelegramMessage(
-      anna.telegramChatId,
+      handler.telegramChatId,
       `Новий запит на HiVirals boost від ${me.name} (${data.accountName || data.email}). Перегляньте деталі в CareSpace: ${CARESPACE_URL}`
     );
   }
@@ -154,7 +155,7 @@ router.post('/', async (req: Request, res: Response) => {
     const request = await prisma.hiviralsBoostRequest.create({
       data: { ...data, requesterId: me.id, requesterName: me.name },
     });
-    await notifyAnna(me, request.id, data);
+    await notifyHandler(me, request.id, data);
 
     return res.status(201).json(formatRequest(request));
   } catch (err) {
@@ -166,7 +167,7 @@ router.post('/', async (req: Request, res: Response) => {
 // ── Drafts ──────────────────────────────────────────────────────────────────
 // An unfinished request autosaves as a draft (status "draft") that every
 // support agent sees — one agent often starts it and another finishes. Drafts
-// never reach Anna's queue until submitted; whoever submits becomes the
+// never reach the managers' queue until submitted; whoever submits becomes the
 // requester.
 
 // GET /api/hivirals-boost-requests/drafts — all drafts, any support agent.
@@ -223,7 +224,7 @@ router.put('/drafts/:id', async (req: Request, res: Response) => {
 });
 
 // POST /api/hivirals-boost-requests/drafts/:id/submit — any support agent
-// sends the draft (body = final form). Notifies Anna like a direct create.
+// sends the draft (body = final form). Notifies the handler like a direct create.
 router.post('/drafts/:id/submit', async (req: Request, res: Response) => {
   try {
     const me = req.user as Express.User;
@@ -238,7 +239,7 @@ router.post('/drafts/:id/submit', async (req: Request, res: Response) => {
       where: { id: req.params.id },
       data: { ...data, status: 'active', requesterId: me.id, requesterName: me.name, draftEditorName: '', createdAt: new Date() },
     });
-    await notifyAnna(me, request.id, data);
+    await notifyHandler(me, request.id, data);
     res.json(formatRequest(request));
   } catch (err) {
     console.error(err);

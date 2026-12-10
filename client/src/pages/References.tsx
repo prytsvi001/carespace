@@ -1,8 +1,8 @@
 // client/src/pages/References.tsx
-// Peekviewer Team — "References" tab. Queue of "New account request"s sent
-// to Anna Bilous (created from Inbox's "Requests sent to Anna" view). Anna,
-// Sandra Moore, and Victoria Davis (the only other two who keep this tab)
-// can all set status, add comments, archive, and delete requests.
+// Peekviewer Team — "References" tab. Queue of "New account request"s
+// (created from Inbox's "New Account Request" view; handled by Sandra Moore
+// since Anna Bilous left at the end of Nov 2026). Sandra Moore and Victoria
+// Davis can set status, add comments, archive, and delete requests.
 import React, { useEffect, useState } from 'react';
 import { BookOpen, Send, Archive, ArchiveRestore, Trash2 } from 'lucide-react';
 import { format } from 'date-fns';
@@ -19,9 +19,8 @@ const STATUS_ORDER: AccountRequestStatus[] = ['open', 'in_progress', 'done'];
 
 export default function References() {
   const { user } = useAuth();
-  // Anna processes her own queue; Sandra Moore (head) and Victoria Davis
-  // (lead) have the same status/comment/archive/delete rights she does.
-  const canManage = user?.email === 'anna_bilous@struktura.io' || user?.role === 'head' || user?.role === 'lead';
+  // Sandra Moore (head) and Victoria Davis (lead) manage the queue.
+  const canManage = user?.role === 'head' || user?.role === 'lead';
 
   const [requests, setRequests] = useState<AccountRequestData[]>([]);
   const [loading, setLoading] = useState(true);
@@ -91,7 +90,7 @@ export default function References() {
     <div className="space-y-4">
       <div>
         <h2 className="text-xl font-bold text-slate-800">References</h2>
-        <p className="text-sm text-slate-400">New account requests sent to Anna</p>
+        <p className="text-sm text-slate-400">New account requests</p>
       </div>
 
       {canManage && (
