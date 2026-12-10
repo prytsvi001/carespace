@@ -36,3 +36,8 @@ jobs:
         run: |
           curl -sf -X GET "https://carespace.struktura.io/api/cron/request-schedule-reminder" \
             -H "X-Cron-Secret: ${{ secrets.CRON_SECRET }}"
+      # Only sends at 10:00–14:00 Kyiv on the 1st of the month; every other run is a no-op.
+      - name: Hit redistribution-reminder endpoint
+        run: |
+          curl -sf -X GET "https://carespace.struktura.io/api/cron/redistribution-reminder" \
+            -H "X-Cron-Secret: ${{ secrets.CRON_SECRET }}"

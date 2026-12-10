@@ -175,7 +175,7 @@ export async function getRedistribForNotification(
 export const WAVE_EPOCH = '2026-11-01';
 export const REDISTRIB_EPOCH = { year: 2026, month: 11 } as const;
 const WAVE_EPOCH_UTC_MS = Date.UTC(2026, 10, 1);
-const WAVE_BLOCK_DAYS = 3;
+export const WAVE_BLOCK_DAYS = 3;
 const WAVE_AGENT_EMAILS = [
   'diana_semenuk@struktura.io',      // index 0 — Diana Semeniuk
   'tetiana_veremeenko@struktura.io', // index 1 — Tetyana Veremeyenko

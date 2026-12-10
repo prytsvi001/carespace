@@ -6,6 +6,7 @@ import {
   loadRosters, resolveCurrentAssignee, todayKyivDateStr,
   WAVE_EPOCH, WAVE_EPOCH_UTC_MS_EXPORT, MS_PER_DAY_EXPORT,
   waveDayIndex, waveFirstAgentIndex, waveOwnerIndex, waveCycleNumber, waveScheduleStartIdx,
+  waveEraForDay, isWaveTransferDay, WAVE_ERAS, WAVE_BLOCK_DAYS,
   loadWaveRoster,
   getRedistribForNotification, REDISTRIB_EPOCH,
 } from './requestSchedule';
@@ -45,16 +46,59 @@ function groupConsecutive(indices: number[]): { start: number; end: number }[] {
   return result;
 }
 
-function buildWaveMessage(agentWaveIndices: number[], todayIdx: number): string {
-  const ranges = groupConsecutive(agentWaveIndices);
-  const rangeLines = ranges.map(({ start, end }) => `• ${formatWaveRange(start, end)}`).join('\n');
-  const todayDate = waveDateFromIndex(todayIdx);
-  const todayLabel = `${todayDate.getUTCDate()} ${UA_MONTHS[todayDate.getUTCMonth()]}`;
-  const cycleNum = waveCycleNumber(todayIdx);
-  const header = cycleNum > 1
-    ? `📋 Сьогодні (${todayLabel}) починається твоя нова хвиля — це вже цикл №${cycleNum}.`
-    : `📋 Сьогодні (${todayLabel}) починається твоя нова хвиля!`;
-  return `${header}\nТи зараз опрацьовуєш:\n${rangeLines}`;
+// Sent once, on the first day of an agent's block: the whole block up front,
+// plus the earlier waves they already hold (incl. any handed over today).
+function buildWaveMessage(blockStart: number, blockEnd: number, heldWaveIndices: number[]): string {
+  const cycleNum = waveCycleNumber(blockStart);
+  const lines = [
+    `📋 З сьогодні (${formatWaveRange(blockStart, blockEnd)}) нові клієнти — твої.${cycleNum > 1 ? ` Це цикл №${cycleNum}.` : ''}`,
+  ];
+  const ranges = groupConsecutive(heldWaveIndices);
+  if (ranges.length) {
+    lines.push('Також ти ведеш:', ...ranges.map(({ start, end }) => `• ${formatWaveRange(start, end)}`));
+  }
+  return lines.join('\n');
+}
+
+function buildTransferMessage(todayIdx: number, transferred: number[]): string {
+  const ranges = groupConsecutive(transferred).map(({ start, end }) => `• ${formatWaveRange(start, end)}`);
+  return `🔄 Сьогодні (${formatWaveRange(todayIdx, todayIdx)}) тобі передано хвилі:\n${ranges.join('\n')}`;
+}
+
+// Wave-era Telegram messages for one day, keyed by agent index:
+// - block start: the agent taking new clients gets the block + what they hold;
+// - transfer day: every other agent gets the waves handed to them today.
+// Only waves of the current schedule count (a fresh start, e.g. 01.12.2026,
+// leaves earlier ones out).
+export function waveMessagesForDay(todayIdx: number): Map<number, string> {
+  const messages = new Map<number, string>();
+  const era = waveEraForDay(todayIdx);
+  const scheduleStart = waveScheduleStartIdx(todayIdx);
+
+  if ((todayIdx - era.startIdx) % WAVE_BLOCK_DAYS === 0) {
+    const firstIdx = waveFirstAgentIndex(todayIdx);
+    // Last day of this block — cut short if the next era starts inside it.
+    const nextEra = WAVE_ERAS.find((e) => e.startIdx > todayIdx);
+    const blockEnd = Math.min(todayIdx + WAVE_BLOCK_DAYS - 1, nextEra ? nextEra.startIdx - 1 : Infinity);
+    const held: number[] = [];
+    for (let c = scheduleStart; c < todayIdx; c++) {
+      if (waveOwnerIndex(c, todayIdx) === firstIdx) held.push(c);
+    }
+    messages.set(firstIdx, buildWaveMessage(todayIdx, blockEnd, held));
+  }
+
+  if (isWaveTransferDay(todayIdx)) {
+    for (const agentIdx of era.order) {
+      if (messages.has(agentIdx)) continue; // block-start message already lists it
+      const transferred: number[] = [];
+      for (let c = scheduleStart; c < todayIdx; c++) {
+        if (waveOwnerIndex(c, todayIdx) === agentIdx && waveOwnerIndex(c, todayIdx - 1) !== agentIdx) transferred.push(c);
+      }
+      if (transferred.length) messages.set(agentIdx, buildTransferMessage(todayIdx, transferred));
+    }
+  }
+
+  return messages;
 }
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -327,8 +371,10 @@ router.get('/shift-reminders', async (_req: Request, res: Response) => {
 const REQUEST_SCHEDULE_REMINDER_TARGET_MINUTES = 10 * 60;
 
 // GET /api/cron/request-schedule-reminder — 10:00 Kyiv.
-// Wave era (Nov 2026+): sent to the agent whose new wave starts today;
-//   message lists every wave range they're currently managing.
+// Wave era (Nov 2026+): sent once per block, on its first day, to the agent
+//   whose 3-day block of new clients starts today; message gives the block's
+//   dates and every earlier wave range they currently manage. On transfer
+//   days the other agents also get the waves handed to them that day.
 // Legacy era: sent to whoever is on duty today; simple nudge.
 router.get('/request-schedule-reminder', async (_req: Request, res: Response) => {
   try {
@@ -347,28 +393,28 @@ router.get('/request-schedule-reminder', async (_req: Request, res: Response) =>
       if (!waveRoster) return res.json({ ok: true, sent: [] });
 
       const todayIdx = waveDayIndex(dateStr);
-      const firstIdx = waveFirstAgentIndex(todayIdx); // agent receiving new clients today
+      const messages = waveMessagesForDay(todayIdx); // agent index → text
+      if (messages.size === 0) return res.json({ ok: true, sent: [], reason: 'no block start or transfer today' });
 
-      // Wave day indices this agent currently manages — only waves of the
-      // current schedule (a fresh start, e.g. 01.12.2026, leaves earlier ones out).
-      const managed: number[] = [];
-      for (let c = waveScheduleStartIdx(todayIdx); c <= todayIdx; c++) {
-        if (waveOwnerIndex(c, todayIdx) === firstIdx) managed.push(c);
+      const users = await prisma.user.findMany({
+        where: { id: { in: [...messages.keys()].map((i) => waveRoster[i].id) }, active: true },
+      });
+      const userById = new Map(users.map((u) => [u.id, u]));
+
+      for (const [agentIdx, text] of messages) {
+        const user = userById.get(waveRoster[agentIdx].id);
+        if (!user?.telegramChatId) continue;
+
+        try {
+          await prisma.requestScheduleReminderLog.create({ data: { userId: user.id, date: dateStr } });
+        } catch (err: unknown) {
+          if ((err as { code?: string })?.code === 'P2002') continue; // already sent today
+          throw err;
+        }
+
+        await sendTelegramMessage(user.telegramChatId, text);
+        sent.push(`${user.id}:${dateStr}`);
       }
-
-      const agent = waveRoster[firstIdx];
-      const user = await prisma.user.findUnique({ where: { id: agent.id } });
-      if (!user?.active || !user.telegramChatId) return res.json({ ok: true, sent: [] });
-
-      try {
-        await prisma.requestScheduleReminderLog.create({ data: { userId: user.id, date: dateStr } });
-      } catch (err: unknown) {
-        if ((err as { code?: string })?.code === 'P2002') return res.json({ ok: true, sent: [] });
-        throw err;
-      }
-
-      await sendTelegramMessage(user.telegramChatId, buildWaveMessage(managed, todayIdx));
-      sent.push(`${user.id}:${dateStr}`);
     } else {
       // ── Legacy era ──────────────────────────────────────────────────────
       const rosters = await loadRosters();
