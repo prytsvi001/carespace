@@ -18,6 +18,20 @@ export const ROTATION_BLOCKS = [
 // (as an "extra shift") on the day it moved to.
 export const SHIFT_REASSIGNED = 'SHIFT_REASSIGNED';
 
+// Last working day (inclusive, YYYY-MM-DD) of agents who left the company.
+// The rotation pattern itself stays untouched so past days keep their
+// pairs; after this day their rotation slot simply credits nobody (the
+// covering agent's manual calendar SHIFT counts as an extra shift), and they
+// drop out of statistics for ranges that start after it.
+export const AGENT_LAST_DAY: Record<string, string> = {
+  'Jonathan Lewis': '2026-11-30',
+};
+
+export function agentActiveOn(agentName: string, dateKey: string): boolean {
+  const last = AGENT_LAST_DAY[agentName];
+  return !last || dateKey <= last;
+}
+
 export function getRotationPair(date: Date): { morning: string; night: string } | null {
   const ROTATION_START_UTC = Date.UTC(2026, 5, 1); // 2026-06-01
   const dayUTC = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());

@@ -1,7 +1,8 @@
 // server/src/routes/calendar.ts
 import { Router, Request, Response } from 'express';
 import prisma from '../prisma';
-import { getRotationPair, SHIFT_REASSIGNED } from '../rotationSchedule';
+import { getRotationPair, agentActiveOn, SHIFT_REASSIGNED } from '../rotationSchedule';
+import { utcDateKey } from '../statsHelpers';
 
 const router = Router();
 
@@ -10,7 +11,8 @@ type EventWithAgentName = { agentId: string; eventDate: Date; leaveType: string;
 function isNativeRotationShift(ev: EventWithAgentName): boolean {
   if (ev.leaveType !== 'SHIFT') return false;
   const pair = getRotationPair(ev.eventDate);
-  return !!pair && (pair.morning === ev.agent.name || pair.night === ev.agent.name);
+  return !!pair && (pair.morning === ev.agent.name || pair.night === ev.agent.name)
+    && agentActiveOn(ev.agent.name, utcDateKey(ev.eventDate));
 }
 
 // Stamp a SHIFT_REASSIGNED marker on a rotation agent's native day once their

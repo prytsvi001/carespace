@@ -3,7 +3,7 @@
 // GET /api/statistics (the Statistics tab) and GET /api/salary (hours worked
 // auto-pull) — kept in one place so the two never silently diverge.
 import prisma from './prisma';
-import { getRotationPair, SHIFT_REASSIGNED } from './rotationSchedule';
+import { getRotationPair, agentActiveOn, SHIFT_REASSIGNED } from './rotationSchedule';
 
 export function utcDateKey(date: Date): string {
   return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
@@ -74,7 +74,11 @@ export async function computeAgentStatsForRange(start: Date, end: Date): Promise
   ]);
 
   const statsMap: Record<string, AgentMonthStats> = {};
+  const rangeStartKey = utcDateKey(start);
   for (const agent of agents) {
+    // Left the company before this range starts — not listed at all
+    // (earlier ranges still include them with their full history).
+    if (!agentActiveOn(agent.name, rangeStartKey)) continue;
     statsMap[agent.id] = {
       agentId: agent.id, agentName: agent.name,
       totalHours: 0, totalShifts: 0, morningShifts: 0, nightShifts: 0,
@@ -124,6 +128,9 @@ export async function computeAgentStatsForRange(start: Date, end: Date): Promise
       ];
 
       for (const [agentName, rotShiftType] of slots) {
+        // Past their last day: the slot is covered by whoever has a manual
+        // SHIFT in the calendar, credited below as an extra shift.
+        if (!agentActiveOn(agentName, dateKey)) continue;
         const agent = agentByName[agentName];
         if (!agent) continue;
         const s = statsMap[agent.id];

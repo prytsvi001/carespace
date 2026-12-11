@@ -47,7 +47,7 @@ export function reviewsBonusForCount(count: number): number {
 // app (Agent.name / User.name), so auto-pull and notification lookups are
 // unaffected by this Salary-only relabeling.
 export const SUPPORT_ROSTER: SalaryPerson[] = [
-  { personKey: 'jonathan_lewis', displayName: 'Yan Horlatyi',          team: 'support', agentName: 'Jonathan Lewis', formula: { type: 'hourly_tiered_reviews', rate: 5 } },
+  { personKey: 'jonathan_lewis', displayName: 'Yan Horlatyi',          team: 'support', agentName: 'Jonathan Lewis', formula: { type: 'hourly_tiered_reviews', rate: 5 }, lastMonth: '2026-11' },
   { personKey: 'sandra_moore',   displayName: 'Oleksandra Kraichynska', team: 'support', agentName: 'Sandra Moore',   formula: { type: 'fixed_base_with_support_duties' } },
   { personKey: 'julia_manson',   displayName: 'Tetiana Blazhievska',   team: 'support', agentName: 'Julia Manson',   formula: { type: 'hourly_tiered_reviews', rate: 6.25 }, hasPeekBonus: true, hasPeekBonusUntil: '2026-09' },
   { personKey: 'nicky_brown',    displayName: 'Myroslava Horshchar',   team: 'support', agentName: 'Nicky Brown',    formula: { type: 'hourly_tiered_reviews', rate: 6 }, toggles: [{ key: 'trustpilotOn', label: 'Trustpilot bonus', amount: 80 }] },
