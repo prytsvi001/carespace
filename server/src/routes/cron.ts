@@ -310,7 +310,9 @@ router.get('/task-reminders', async (_req: Request, res: Response) => {
   }
 });
 
-// GET /api/cron/shift-reminders — hit by an external scheduler (see .github/workflows/shift-reminders.yml).
+// GET /api/cron/shift-reminders — hit frequently by an external scheduler configured outside this
+// repo (it lands on time to the minute; checked Dec 2026), plus .github/workflows/shift-reminders.yml
+// as a slow fallback (GitHub runs it only 1–4 times a day).
 // Covers login, logout, and proxy-enable nudges for both shifts — all sourced from the Shift
 // Calendar (CalendarEvent), since proxy reminders are no longer tied to an active Daily Log entry:
 // they go to whoever is *scheduled* for a shift that day, same as the login/logout reminders.

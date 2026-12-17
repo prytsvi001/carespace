@@ -5,6 +5,10 @@ name: CareSpace reminder cron
 # due-date) on a schedule instead. Proxy nudges are covered by shift-reminders itself now
 # (they're keyed off the same Shift Calendar data as login/logout), not a separate endpoint.
 #
+# NOTE (Dec 2026): this workflow is no longer the main trigger. shift-reminders is also hit on
+# time by an external scheduler configured outside this repo, and request-schedule-reminder /
+# redistribution-reminder by Vercel Schedules (vercel.json). These steps are a fallback.
+#
 # GitHub Actions' `schedule` trigger is NOT ~5min in practice, despite the declaration below —
 # checked the actual run history via the GitHub API and real invocations land 1-3.5 HOURS
 # apart, not 5 minutes. This is GitHub silently throttling frequent schedule triggers under
