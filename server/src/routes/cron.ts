@@ -104,9 +104,15 @@ export function waveMessagesForDay(todayIdx: number): Map<number, string> {
 
 const router = Router();
 
+// GitHub Actions sends X-Cron-Secret; Vercel Schedules (vercel.json) send
+// `Authorization: Bearer <CRON_SECRET>`.
 function requireCronSecret(req: Request, res: Response, next: NextFunction) {
-  const secret = req.header('X-Cron-Secret');
-  if (!process.env.CRON_SECRET || secret !== process.env.CRON_SECRET) {
+  const expected = process.env.CRON_SECRET;
+  const ok = !!expected && (
+    req.header('X-Cron-Secret') === expected ||
+    req.header('Authorization') === `Bearer ${expected}`
+  );
+  if (!ok) {
     res.status(403).json({ error: 'Forbidden' });
     return;
   }
@@ -370,6 +376,15 @@ router.get('/shift-reminders', async (_req: Request, res: Response) => {
 
 const REQUEST_SCHEDULE_REMINDER_TARGET_MINUTES = 10 * 60;
 
+// Request-schedule and redistribution reminders fire any time from 10:00 Kyiv
+// until the end of that Kyiv day (dedup log keeps it to one per day). Primary
+// trigger is a Vercel Schedule at 10:00 Kyiv (vercel.json); GitHub Actions is
+// only a fallback — in Dec 2026 it ran just 1–4 times a day and missed the old
+// 10:00–14:00 window on 04.12, 10.12 and 16.12, so those reminders never went out.
+function inDailyReminderWindow(minutesSinceMidnight: number): boolean {
+  return minutesSinceMidnight >= REQUEST_SCHEDULE_REMINDER_TARGET_MINUTES;
+}
+
 // GET /api/cron/request-schedule-reminder — 10:00 Kyiv.
 // Wave era (Nov 2026+): sent once per block, on its first day, to the agent
 //   whose 3-day block of new clients starts today; message gives the block's
@@ -380,8 +395,7 @@ router.get('/request-schedule-reminder', async (_req: Request, res: Response) =>
   try {
     const now = new Date();
     const kyiv = getKyivParts(now);
-    const diff = kyiv.minutesSinceMidnight - REQUEST_SCHEDULE_REMINDER_TARGET_MINUTES;
-    const inWindow = diff >= 0 && diff < TOLERANCE_MINUTES;
+    const inWindow = inDailyReminderWindow(kyiv.minutesSinceMidnight);
     if (!inWindow) return res.json({ ok: true, sent: [], reason: 'out of window' });
 
     const dateStr = todayKyivDateStr();
@@ -442,15 +456,14 @@ router.get('/request-schedule-reminder', async (_req: Request, res: Response) =>
   }
 });
 
-// GET /api/cron/redistribution-reminder — 10:00 Kyiv on the 1st of each month.
+// GET /api/cron/redistribution-reminder — from 10:00 Kyiv on the 1st of each month.
 // Sends each redistribution agent their personal redistribution dates for the month.
 // Dedups via RequestScheduleReminderLog with key "redistrib:YYYY-MM".
 router.get('/redistribution-reminder', async (_req: Request, res: Response) => {
   try {
     const now = new Date();
     const kyiv = getKyivParts(now);
-    const diff = kyiv.minutesSinceMidnight - REQUEST_SCHEDULE_REMINDER_TARGET_MINUTES;
-    const inWindow = diff >= 0 && diff < TOLERANCE_MINUTES;
+    const inWindow = inDailyReminderWindow(kyiv.minutesSinceMidnight);
     if (!inWindow) return res.json({ ok: true, sent: [], reason: 'out of window' });
 
     // Only fires on the 1st of the month in the redistribution era

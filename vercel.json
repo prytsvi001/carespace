@@ -5,6 +5,20 @@
   "rewrites": [
     { "source": "/api/:path*", "destination": "/api" }
   ],
+  "schedules": {
+    "request-schedule-reminder": {
+      "schedule": "0 10 * * *",
+      "timezone": "Europe/Kyiv",
+      "path": "/api/cron/request-schedule-reminder",
+      "requestMethod": "GET"
+    },
+    "redistribution-reminder": {
+      "schedule": "0 10 1 * *",
+      "timezone": "Europe/Kyiv",
+      "path": "/api/cron/redistribution-reminder",
+      "requestMethod": "GET"
+    }
+  },
   "functions": {
     "api/index.ts": {
       "includeFiles": "node_modules/.prisma/client/**"
